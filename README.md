@@ -1,6 +1,6 @@
 # 🏆 隊伍分數計分板 (TeamScore)
 
-專為營隊活動設計的即時線上計分系統。支援多裝置透過網際網路同時連線，總控、對輔、觀眾各用不同畫面，分數異動即時同步。
+專為營隊活動設計的即時線上計分系統。支援多裝置透過網際網路同時連線，總控、隊輔、觀眾各用不同畫面，分數異動即時同步。
 
 ## 🌐 線上網址
 
@@ -8,37 +8,20 @@
 |------|------|
 | 📺 投影顯示 | https://teamscore-e3094.web.app/index.html |
 | ⚙️ 總控畫面 | https://teamscore-e3094.web.app/control.html |
-| 🏃 對輔加分 | https://teamscore-e3094.web.app/team.html |
+| 🏃 隊輔加分 | https://teamscore-e3094.web.app/team.html |
 
-## ✨ 特色
+## 建立與結束活動
 
-- **三畫面設計**：
-  - **顯示畫面 (`index.html`)**：純淨展示介面，適合投影到大螢幕，無需登入。
-  - **總控畫面 (`control.html`)**：密碼保護，可調整分數、修改隊名、更換圖片，並查看完整操作記錄。
-  - **對輔畫面 (`team.html`)**：各隊對輔專用，選擇隊伍並輸入密碼後，只能對自己的隊伍加減分。
-- **即時同步**：基於 Firebase Realtime Database，任何裝置的操作在所有畫面上毫秒級更新。
-- **密碼保護**：總控與各隊對輔各有獨立密碼，防止誤操作。
-- **操作記錄 (Log)**：所有分數異動、改名、換圖操作皆自動記錄時間、操作者、異動數值，顯示於總控畫面側欄。
-- **自訂加分**：可輸入任意分數後按 +/- 一鍵加減，不限固定單位。
-- **圖片客製化**：點擊隊伍圖片可上傳更換，圖片壓縮後儲存於雲端資料庫。
-- **分數保護**：分數不會低於 0。
+1. 在 `control.html` 登入總控，填寫活動名稱（1–60 字）及隊伍數量（1–32 隊），按「開始活動」。同名場次各自保存，開場後隊數固定。
+2. 可更換隊名、圖片，輸入 1–9999 的整數並加減分。`team.html` 讓隊輔自行選隊，切換活動後需要重選。`index.html` 供投影，三個畫面同步更新。
+3. 「本場分數歸零」將現有餘額計入實扣並保留累計加分與操作紀錄。新一場請使用「結束並保存成績」。
+4. 結束後禁止修改該場，投影保留最終成績直到下一場開始。總控可在「歷次活動成績」展開每場明細，按結束時間由新到舊排列，每頁 10 場。
 
-## 👥 各角色使用說明
+每隊最終分數 = 起始分數 + 累計加分 − 實際扣分。若從 0 分加 20 分再扣 30 分，記錄加 20、實扣 20、最終 0。總控側欄顯示最近一場的最後 80 筆操作，累計數值涵蓋整場。
 
-### 📺 投影人員
-1. 開啟顯示畫面網址，拖曳至投影機螢幕並按 F11 全螢幕。
-2. 不需要登入，畫面會自動即時更新。
+### 舊資料
 
-### ⚙️ 總控（管理員）
-1. 開啟總控畫面，輸入管理員密碼登入。
-2. 可調整任一隊伍分數、修改隊名、更換圖片。
-3. 右側側欄即時顯示所有操作記錄。
-4. 可一鍵清空所有分數或重置全部設定。
-
-### 🏃 對輔（各隊）
-1. 開啟對輔畫面，選擇自己的隊伍，輸入隊伍密碼登入。
-2. 輸入分數後點擊「＋加分」或「－扣分」。
-3. 只能操作自己的隊伍，操作記錄會自動上傳。
+首次建立時可選擇沿用舊版 `teams` 的隊名、圖片與分數。匯入分數列為起始分數。原始資料及舊紀錄保留唯讀，不會推測過去的活動分界。未勾選時從零開始。新版上線前請確認舊版活動已停止計分並備份資料。
 
 ## 🔑 密碼
 
@@ -52,51 +35,15 @@
 
 > 密碼存於 `firebase-config.js` 的 `PASSWORDS` 欄位，可自行修改後重新部署。
 
-## 📁 檔案結構
+## 資料與權限
 
-```
-TeamScore/
-├── index.html          # 投影顯示畫面（公開，無需登入）
-├── control.html        # 總控管理畫面（需管理員密碼）
-├── team.html           # 對輔加分畫面（需隊伍密碼）
-├── firebase-config.js  # Firebase 設定、密碼、預設資料
-├── firebase.json       # Firebase Hosting 部署設定
-├── database.rules.json # Realtime Database 安全規則
-└── storage.rules       # Firebase Storage 規則（備用）
-```
+- `activeId` 指向最新一場，下一場只能在上一場結束後建立。
+- `events/{id}` 保存 name、count、createdAt、endedAt、teams 和 logs。每隊保存 name、imageUrl、opening、score、added 和 deducted。計分及紀錄透過同一筆 Firebase Realtime Database 交易寫入。
+- `js/scoring.js` 負責共用計分規則與即時監聽，`js/control.js` 負責總控操作及歷史成績。
+- 沿用現有前端總控登入，隊輔選隊後直接操作。資料庫未驗證使用者角色。知道資料庫位置的人仍可操作進行中的活動，僅適合信任環境。
+- 必須一起更新 Hosting 和 Realtime Database 規則。舊版用戶端無法再寫入舊路徑。
 
-## 🛠️ 技術說明
+## 測試
 
-- **前端技術**：HTML5, CSS3, Vanilla JavaScript（無框架）
-- **後端 / 資料庫**：Firebase Realtime Database（即時推送，非輪詢）
-- **圖片儲存**：圖片在 client 端壓縮至 200×200px 後以 Base64 存入 Realtime Database
-- **部署**：Firebase Hosting（CDN 全球加速）
-- **同步機制**：Firebase `onValue` listener，資料異動時主動推送至所有連線裝置
-
-## 🗃️ 資料結構
-
-```
-Firebase Realtime Database
-├── teams/
-│   ├── 0/  { name, score, imageUrl }   # 紅隊
-│   ├── 1/  { name, score, imageUrl }   # 藍隊
-│   ├── 2/  { name, score, imageUrl }   # 綠隊
-│   └── 3/  { name, score, imageUrl }   # 黃隊
-└── logs/
-    └── <id>/  { timestamp, actor, actionType, teamIndex, teamName, delta }
-```
-
-## 🔄 重新部署
-
-修改 `firebase-config.js` 後執行：
-
-```bash
-GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json firebase deploy --only hosting
-```
-
-## ⚠️ 注意事項
-
-- 資料儲存於 Firebase 雲端，不依賴瀏覽器快取，清除快取不會遺失資料。
-- 任何裝置、任何瀏覽器均可使用，不需在同一台電腦。
-- 密碼驗證為 client 端機制，適合營隊等信任環境使用。
-- 活動結束後建議至 Firebase Console 匯出 Log 資料並清空資料庫。
+使用 Node.js 22 以上，執行 `npm ci` 及 `npm test -- --runInBand --coverage`。
+端對端測試另需可供 Node 載入的 Playwright 及 Chromium。啟動本機 Firebase Realtime Database 模擬器（127.0.0.1:9000），在專案根目錄執行 `node tests/activities.cjs`。測試會使用獨立的 demo 命名空間並載入本庫的規則。可用 CHROME_PATH 指定瀏覽器執行檔。

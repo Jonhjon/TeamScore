@@ -1,25 +1,39 @@
 {
   "rules": {
-    "teams": {
+    "teams": { ".read": true },
+    "logs": { ".read": true },
+    "activeId": {
       ".read": true,
-      "$teamIndex": {
-        ".write": true,
-        "score": {
-          ".validate": "newData.isNumber() && newData.val() >= 0"
-        },
-        "name": {
-          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 30"
-        },
-        "imageUrl": {
-          ".validate": "newData.isString()"
-        }
-      }
+      ".write": "newData.isString() && (!data.exists() || root.child('events').child(data.val()).child('endedAt').exists())",
+      ".validate": "newData.val().matches(/^[A-Za-z0-9_-]{20}$/) && !root.child('events').child(newData.val()).exists() && newData.parent().child('events').child(newData.val()).exists()"
     },
-    "logs": {
+    "events": {
+      ".indexOn": ["endedAt"],
       ".read": true,
-      ".write": true,
-      "$logId": {
-        ".validate": "newData.hasChildren(['timestamp', 'actor', 'actionType', 'teamIndex'])"
+      "$id": {
+        ".write": "newData.exists() && !data.child('endedAt').exists() && newData.parent().parent().child('activeId').val() === $id",
+        ".validate": "newData.hasChildren(['name','createdAt','teams','count'])",
+        "count": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 32 && newData.val() % 1 === 0 && (!data.exists() || newData.val() === data.val())" },
+        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60 && (!data.exists() || newData.val() === data.val())" },
+        "createdAt": { ".validate": "newData.isNumber() && (!data.exists() || newData.val() === data.val())" },
+        "endedAt": { ".validate": "data.parent().exists() && newData.isNumber() && newData.val() > 0" },
+        "teams": {
+          ".validate": "(newData.hasChild('0') === (newData.parent().child('count').val() > 0)) && (newData.hasChild('1') === (newData.parent().child('count').val() > 1)) && (newData.hasChild('2') === (newData.parent().child('count').val() > 2)) && (newData.hasChild('3') === (newData.parent().child('count').val() > 3)) && (newData.hasChild('4') === (newData.parent().child('count').val() > 4)) && (newData.hasChild('5') === (newData.parent().child('count').val() > 5)) && (newData.hasChild('6') === (newData.parent().child('count').val() > 6)) && (newData.hasChild('7') === (newData.parent().child('count').val() > 7)) && (newData.hasChild('8') === (newData.parent().child('count').val() > 8)) && (newData.hasChild('9') === (newData.parent().child('count').val() > 9)) && (newData.hasChild('10') === (newData.parent().child('count').val() > 10)) && (newData.hasChild('11') === (newData.parent().child('count').val() > 11)) && (newData.hasChild('12') === (newData.parent().child('count').val() > 12)) && (newData.hasChild('13') === (newData.parent().child('count').val() > 13)) && (newData.hasChild('14') === (newData.parent().child('count').val() > 14)) && (newData.hasChild('15') === (newData.parent().child('count').val() > 15)) && (newData.hasChild('16') === (newData.parent().child('count').val() > 16)) && (newData.hasChild('17') === (newData.parent().child('count').val() > 17)) && (newData.hasChild('18') === (newData.parent().child('count').val() > 18)) && (newData.hasChild('19') === (newData.parent().child('count').val() > 19)) && (newData.hasChild('20') === (newData.parent().child('count').val() > 20)) && (newData.hasChild('21') === (newData.parent().child('count').val() > 21)) && (newData.hasChild('22') === (newData.parent().child('count').val() > 22)) && (newData.hasChild('23') === (newData.parent().child('count').val() > 23)) && (newData.hasChild('24') === (newData.parent().child('count').val() > 24)) && (newData.hasChild('25') === (newData.parent().child('count').val() > 25)) && (newData.hasChild('26') === (newData.parent().child('count').val() > 26)) && (newData.hasChild('27') === (newData.parent().child('count').val() > 27)) && (newData.hasChild('28') === (newData.parent().child('count').val() > 28)) && (newData.hasChild('29') === (newData.parent().child('count').val() > 29)) && (newData.hasChild('30') === (newData.parent().child('count').val() > 30)) && (newData.hasChild('31') === (newData.parent().child('count').val() > 31))",
+          "$index": {
+            ".validate": "$index.matches(/^([0-9]|[12][0-9]|3[01])$/) && newData.hasChildren(['name','imageUrl','score','opening','added','deducted']) && newData.child('score').val() === newData.child('opening').val() + newData.child('added').val() - newData.child('deducted').val()",
+            "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 30" },
+            "imageUrl": { ".validate": "newData.isString() && newData.val().length <= 300000 && (newData.val().beginsWith('https://') || newData.val().beginsWith('data:image/'))" },
+            "score": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0" },
+            "opening": { ".validate": "newData.isNumber() && newData.val() >= 0 && (!data.exists() || newData.val() === data.val())" },
+            "added": { ".validate": "newData.isNumber() && newData.val() >= 0 && (!data.exists() || newData.val() >= data.val())" },
+            "deducted": { ".validate": "newData.isNumber() && newData.val() >= 0 && (!data.exists() || newData.val() >= data.val())" },
+            "$other": { ".validate": false }
+          }
+        },
+        "logs": {
+          "$key": { ".validate": "newData.hasChildren(['timestamp','actor','actionType']) && newData.child('timestamp').isNumber() && (newData.child('actor').val() === 'admin' || newData.child('actor').val() === 'team')" }
+        },
+        "$other": { ".validate": false }
       }
     }
   }

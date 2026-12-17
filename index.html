@@ -30,27 +30,33 @@
             text-shadow: 1px 1px 2px rgba(0,0,0,0.1);
         }
 
+        * { box-sizing: border-box; }
+        h1 { text-align: center; overflow-wrap: anywhere; max-width: 100%; margin: 0 0 16px; }
         .scoreboard-container {
             display: grid;
-            grid-template-columns: repeat(6, 1fr);
-            gap: 16px;
+            grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr));
+            gap: clamp(6px, 1.6vh, 16px);
             width: 100%;
         }
 
-        /* 上排 2 個：各佔 2 欄（同下排），從第 2 欄開始置中 */
-        .team-card:nth-child(1) { grid-column: 2 / span 2; }
-        .team-card:nth-child(2) { grid-column: 4 / span 2; }
-
-        /* 下排 3 個：各佔 2 欄 */
-        .team-card:nth-child(3),
-        .team-card:nth-child(4),
-        .team-card:nth-child(5) { grid-column: span 2; }
-
+        @media (min-width: 720px) {
+            .scoreboard-container.five { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+            .five .team-card { grid-column: span 2; }
+            .five .team-card:first-child { grid-column: 2 / span 2; }
+            .five .team-card:nth-child(2) { grid-column: 4 / span 2; }
+        }
+        @media (max-width: 719px) {
+            .scoreboard-container { grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr)); }
+        }
         .team-card {
+            overflow-wrap: anywhere;
+            text-align: center;
+            justify-content: center;
+            --unit: clamp(6px, calc((100vh - 110px) / var(--rows, 2) / 18), 16px);
             background-color: var(--card-bg);
             border-radius: 15px;
             box-shadow: 0 10px 20px rgba(0,0,0,0.1);
-            padding: 16px 10px;
+            padding: var(--unit) 6px;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -62,12 +68,12 @@
         }
 
         .team-image-container {
-            width: 110px;
-            height: 110px;
+            width: min(100%, calc(6.875 * var(--unit)));
+            aspect-ratio: 1;
             border-radius: 50%;
             overflow: hidden;
             border: 4px solid #eee;
-            margin-bottom: 12px;
+            margin-bottom: calc(var(--unit) / 2);
         }
 
         .team-image {
@@ -77,18 +83,18 @@
         }
 
         .team-name {
-            font-size: 25px;
+            font-size: clamp(15px, calc(1.6 * var(--unit)), 25px);
             font-weight: bold;
             color: var(--text-color);
-            margin: 8px 0;
+            margin: calc(var(--unit) / 4) 0; max-width: 100%;
             text-align: center;
         }
 
         .score-display {
-            font-size: 3.2rem;
+            font-size: max(24px, calc(3.2 * var(--unit)));
             font-weight: 800;
             color: var(--score-color);
-            margin: 8px 0;
+            margin: calc(var(--unit) / 4) 0; max-width: 100%;
         }
 
 
@@ -101,83 +107,68 @@
             border-radius: 50%;
             background: #e74c3c;
             transition: background 0.5s;
-            title: "連線狀態";
+
         }
 
     </style>
 </head>
 <body>
     <div id="conn-dot"></div>
-    <h1>🏆 隊伍分數</h1>
-
-    <div class="scoreboard-container">
-        <div class="team-card">
-            <div class="team-image-container">
-                <img src="" alt="Team 1" class="team-image" id="img1">
-            </div>
-            <div class="team-name" id="name1"></div>
-            <div class="score-display" id="score1">0</div>
-        </div>
-
-        <div class="team-card">
-            <div class="team-image-container">
-                <img src="" alt="Team 2" class="team-image" id="img2">
-            </div>
-            <div class="team-name" id="name2"></div>
-            <div class="score-display" id="score2">0</div>
-        </div>
-
-        <div class="team-card">
-            <div class="team-image-container">
-                <img src="" alt="Team 3" class="team-image" id="img3">
-            </div>
-            <div class="team-name" id="name3"></div>
-            <div class="score-display" id="score3">0</div>
-        </div>
-
-        <div class="team-card">
-            <div class="team-image-container">
-                <img src="" alt="Team 4" class="team-image" id="img4">
-            </div>
-            <div class="team-name" id="name4"></div>
-            <div class="score-display" id="score4">0</div>
-        </div>
-
-        <div class="team-card">
-            <div class="team-image-container">
-                <img src="" alt="Team 5" class="team-image" id="img5">
-            </div>
-            <div class="team-name" id="name5"></div>
-            <div class="score-display" id="score5">0</div>
-        </div>
-    </div>
-
+    <h1 id="event-title">連線中…</h1>
+    <main class="scoreboard-container" id="board"></main>
 
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
     <script src="firebase-config.js"></script>
+    <script src="js/scoring.js"></script>
     <script>
         firebase.initializeApp(FIREBASE_CONFIG);
         const db = firebase.database();
 
-        function render(teams) {
-            teams.forEach((team, i) => {
-                const img   = document.getElementById('img'   + (i + 1));
-                const name  = document.getElementById('name'  + (i + 1));
-                const score = document.getElementById('score' + (i + 1));
-                if (img)   img.src           = team.imageUrl || '';
-                if (name)  name.textContent  = team.name     || '';
-                if (score) score.textContent = team.score    ?? 0;
-            });
+        const board = document.getElementById('board');
+        const heading = document.getElementById('event-title');
+
+        function cardFor(team) {
+            const card = document.createElement('article');
+            card.className = 'team-card';
+            const avatar = document.createElement('div');
+            avatar.className = 'team-image-container';
+            avatar.hidden = !team.imageUrl;
+            if (team.imageUrl) {
+                const image = document.createElement('img');
+                image.className = 'team-image';
+                image.alt = '';
+                image.src = team.imageUrl;
+                avatar.append(image);
+            }
+            const name = document.createElement('div');
+            name.className = 'team-name';
+            name.textContent = team.name;
+            const score = document.createElement('div');
+            score.className = 'score-display';
+            score.textContent = team.score;
+            card.append(avatar, name, score);
+            return card;
         }
 
-        db.ref('teams').on('value', (snapshot) => {
-            const obj = snapshot.val();
-            if (!obj) return;
-            const arr = Object.keys(obj)
-                .sort((a, b) => Number(a) - Number(b))
-                .map(k => obj[k]);
-            render(arr);
+        function render(event) {
+            if (!event) {
+                heading.textContent = '等待活動開始';
+                board.replaceChildren();
+                return;
+            }
+            const count = event.teams.length;
+            const columns = count === 4 ? 2 : Math.min(count, Math.ceil(Math.sqrt(count * 1.5)));
+            heading.textContent = '🏆 ' + event.name + (event.endedAt ? ' · 最終成績' : ' · 隊伍分數');
+            board.style.setProperty('--columns', columns);
+            board.style.setProperty('--rows', Math.ceil(count / columns));
+            board.className = 'scoreboard-container' + (count === 5 ? ' five' : '');
+            board.replaceChildren(...event.teams.map(cardFor));
+        }
+
+        Score.watch(db, render, () => {
+            render(null);
+            heading.textContent = '無法載入活動，請重新整理';
         });
 
         db.ref('.info/connected').on('value', (snap) => {

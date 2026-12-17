@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>對輔加分畫面</title>
+    <title>隊輔加分畫面</title>
     <style>
         :root {
             --bg: #f0f2f5;
@@ -33,6 +33,11 @@
             font-size: 1.4rem;
             text-align: center;
         }
+
+        h2, .team-select-btn, #panel-team-name { max-width: 100%; overflow-wrap: anywhere; }
+        #panel-score { font-size: clamp(28px, 9vw, 56px); overflow-wrap: anywhere; }
+        .team-select-btn:disabled { cursor: default; }
+        .score-btn:disabled { opacity: 0.55; cursor: wait; }
 
         /* ── Team select ── */
         .team-grid {
@@ -83,7 +88,7 @@
         }
 
         #panel-score {
-            font-size: 4.5rem;
+
             font-weight: 800;
             color: #e74c3c;
             margin: 8px 0 20px;
@@ -124,7 +129,7 @@
         }
 
         .score-btn {
-            padding: 14px 28px;
+            padding: 14px 12px; flex: 1;
             border: none;
             border-radius: 10px;
             font-size: 1.1rem;
@@ -182,9 +187,10 @@
 <body>
     <div id="conn-dot"></div>
 
+    <h2 id="event-title">連線中…</h2>
     <!-- Step 1: Team selection -->
     <div class="page active" id="page-select">
-        <h2>🏆 選擇你的隊伍</h2>
+
         <div class="team-grid" id="team-grid"></div>
     </div>
 
@@ -196,19 +202,19 @@
             <div id="panel-score">0</div>
 
             <div class="delta-row">
-                <label>加/減分數：</label>
+                <label for="team-score-input">加/減分數：</label>
                 <input type="number" id="team-score-input" value="10" min="1" max="9999">
                 <label>分</label>
             </div>
 
             <div class="score-btns">
-                <button class="score-btn btn-add" onclick="teamChangeScore(1)">＋ 加分</button>
-                <button class="score-btn btn-sub" onclick="teamChangeScore(-1)">− 扣分</button>
+                <button id="add" class="score-btn btn-add" onclick="teamChangeScore(1)">＋ 加分</button>
+                <button id="subtract" class="score-btn btn-sub" onclick="teamChangeScore(-1)">− 扣分</button>
             </div>
 
-            <div id="feedback-msg"></div>
+            <div id="feedback-msg" role="status"></div>
             <p class="panel-note">只能修改本隊分數</p>
-            <button class="btn-logout" onclick="logout()">登出</button>
+            <button class="btn-logout" onclick="logout()">重新選隊</button>
         </div>
     </div>
 
@@ -220,92 +226,88 @@
         firebase.initializeApp(FIREBASE_CONFIG);
         const db = firebase.database();
 
-        let selectedTeamIndex = null;
-        let teamsListener = null;
+        const get = id => document.getElementById(id);
+        let current = null;
+        let selected = null;
+        function setPending(pending) {
+            get('add').disabled = pending;
+            get('subtract').disabled = pending;
+        }
 
-        // ── Connection dot ────────────────────────────────────
         db.ref('.info/connected').on('value', (snap) => {
-            document.getElementById('conn-dot').style.background = snap.val() ? '#27ae60' : '#e74c3c';
+            get('conn-dot').style.background = snap.val() ? '#27ae60' : '#e74c3c';
         });
 
-        // ── Build team selection grid ─────────────────────────
-        function buildTeamGrid() {
-            const grid = document.getElementById('team-grid');
-            grid.innerHTML = '';
-            DEFAULT_TEAMS.forEach((team, i) => {
-                const btn = document.createElement('button');
-                btn.className = 'team-select-btn';
-                btn.style.background = TEAM_COLORS[i];
-                btn.style.color = TEAM_TEXT_COLORS[i];
-                btn.onclick = () => selectTeam(i);
-
-                // Try to load live team name from DB
-                db.ref('teams/' + i + '/name').once('value').then(snap => {
-                    btn.textContent = snap.val() || team.name;
-                }).catch(() => { btn.textContent = team.name; });
-
-                btn.textContent = team.name;
-                grid.appendChild(btn);
-            });
+        function buildTeamButton(team, index) {
+            const button = document.createElement('button');
+            const id = current.id;
+            button.className = 'team-select-btn';
+            button.style.background = TEAM_COLORS[index] || 'hsl(' + (index * 137) + ' 55% 36%)';
+            button.style.color = TEAM_TEXT_COLORS[index] || '#fff';
+            button.disabled = Boolean(current.endedAt);
+            button.textContent = team.name + (current.endedAt ? ' · ' + team.score + ' 分' : '');
+            button.onclick = () => {
+                if (current?.id !== id || current.endedAt) return;
+                selected = index;
+                get('feedback-msg').textContent = '';
+                get('team-score-input').value = '10';
+                render(current);
+            };
+            return button;
         }
 
-        // ── Step 1: Select team ───────────────────────────────
-        function selectTeam(index) {
-            selectedTeamIndex = index;
-            showScorePanel();
+        function render(event) {
+            if (event?.id !== current?.id || event?.endedAt || !event?.teams[selected]) selected = null;
+            current = event;
+            get('page-score').classList.toggle('active', selected !== null);
+            get('page-select').classList.toggle('active', selected === null);
+            const heading = get('event-title');
+            if (selected === null) {
+                const prompt = event?.endedAt ? ' · 最終成績' : ' · 選擇你的隊伍';
+                heading.textContent = event ? event.name + prompt : '等待活動開始';
+                get('team-grid').replaceChildren(...(event?.teams || []).map(buildTeamButton));
+                return;
+            }
+            heading.textContent = event.name;
+            const team = event.teams[selected];
+            get('panel-team-name').textContent = team.name;
+            get('panel-team-img').hidden = !team.imageUrl;
+            if (team.imageUrl) get('panel-team-img').src = team.imageUrl;
+            get('panel-score').textContent = team.score;
         }
 
-        // ── Step 2: Score panel ───────────────────────────────
-        function showScorePanel() {
-            showPage('page-score');
-            if (teamsListener) teamsListener();
-            teamsListener = db.ref('teams/' + selectedTeamIndex).on('value', (snap) => {
-                const team = snap.val();
-                if (!team) return;
-                document.getElementById('panel-team-name').textContent = team.name;
-                document.getElementById('panel-team-img').src  = team.imageUrl || '';
-                document.getElementById('panel-score').textContent = team.score ?? 0;
-            });
-        }
-
-        function teamChangeScore(direction) {
-            const delta = (parseInt(document.getElementById('team-score-input').value) || 10) * direction;
-            const teamName = document.getElementById('panel-team-name').textContent;
-            changeScoreAndLog(db, selectedTeamIndex, delta, teamName, 'team' + selectedTeamIndex, firebase.database.ServerValue.TIMESTAMP)
-                .then((result) => {
-                    if (!result) return;
-                    showFeedback(delta > 0 ? `已加 ${delta} 分！` : `已扣 ${Math.abs(delta)} 分`);
-                })
-                .catch(() => {
-                    showFeedback('操作失敗，請重試');
-                });
-        }
-
-        let feedbackTimer;
-        function showFeedback(msg) {
-            const el = document.getElementById('feedback-msg');
-            el.textContent = msg;
-            el.style.opacity = '1';
-            clearTimeout(feedbackTimer);
-            feedbackTimer = setTimeout(() => { el.style.opacity = '0'; }, 2000);
+        async function teamChangeScore(direction) {
+            if (get('add').disabled || selected === null || !current || current.endedAt) return;
+            const amount = Number(get('team-score-input').value);
+            const feedback = get('feedback-msg');
+            if (!Number.isInteger(amount) || amount < 1 || amount > 9999) {
+                feedback.textContent = '請輸入 1 至 9999 的整數';
+                return;
+            }
+            const id = current.id;
+            const index = selected;
+            const stillSelected = () => current?.id === id && selected === index;
+            setPending(true);
+            feedback.textContent = '儲存中…';
+            try {
+                await Score.change(db, id, index, amount * direction, 'team');
+                if (stillSelected()) feedback.textContent = '分數已更新';
+            } catch {
+                if (stillSelected()) feedback.textContent = '操作失敗，請確認活動狀態再試一次';
+            } finally {
+                setPending(false);
+            }
         }
 
         function logout() {
-            if (teamsListener) {
-                db.ref('teams/' + selectedTeamIndex).off('value', teamsListener);
-                teamsListener = null;
-            }
-            selectedTeamIndex = null;
-            showPage('page-select');
+            selected = null;
+            render(current);
         }
 
-        // ── Page helper ───────────────────────────────────────
-        function showPage(id) {
-            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-            document.getElementById(id).classList.add('active');
-        }
-
-        buildTeamGrid();
+        Score.watch(db, render, () => {
+            render(null);
+            get('event-title').textContent = '無法載入活動，請重新整理';
+        });
     </script>
 </body>
 </html>
