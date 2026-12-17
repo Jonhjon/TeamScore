@@ -220,3 +220,14 @@ test('不存在的快照清空畫面，損壞的資料則顯示錯誤', () => {
     expect(error).toHaveBeenCalledWith(expect.any(Error));
     stop();
 });
+
+test('兩位總控編輯同一張圖片時，過期的裁切不得覆蓋新圖', async () => {
+    const db = fakeDb();
+    const id = await Score.create(db, '換圖', 1);
+    const old = db.event(id).teams[0].imageUrl;
+    const first = { imageUrl: 'data:image/jpeg;base64,YWJj' };
+    await Score.edit(db, id, 0, first, old);
+    await expect(Score.edit(db, id, 0, { imageUrl: 'data:image/jpeg;base64,YWJk' }, old))
+        .rejects.toThrow('圖片已變更');
+    expect(db.event(id).teams[0].imageUrl).toBe(first.imageUrl);
+});

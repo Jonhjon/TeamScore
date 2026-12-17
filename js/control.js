@@ -94,18 +94,30 @@ function renderLogs(logs) {
     if (!entries.length) byId('log-entries').textContent = '尚無記錄';
 }
 
-async function thumbnail(file) {
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10485760) {
-        throw new Error('請選擇 10 MB 以內的 JPG、PNG 或 WebP 圖片');
+let editingPhoto = false;
+
+async function adjustPhoto(id, index, selected) {
+    if (editingPhoto) return;
+    editingPhoto = true;
+    let bitmap;
+    try {
+        const source = current.teams[index].imageUrl;
+        const file = selected || await (await fetch(source)).blob();
+        Crop.validate(file);
+        bitmap = await createImageBitmap(file);
+        if (current?.id !== id || current.endedAt) return;
+        byId('crop-hint').hidden = Boolean(selected);
+        const imageUrl = await Crop.edit(bitmap, current.teams[index].name);
+        if (!imageUrl || current?.id !== id || current.endedAt) return;
+        await Score.edit(db, id, index, { imageUrl }, source);
+    } catch (error) {
+        report(error);
+        if (!bitmap) byId('notice').textContent = '無法讀取圖片，請選擇 10 MB 以內的 JPG、PNG 或 WebP。';
+        if (error.message.startsWith('圖片已變更')) byId('notice').textContent = error.message;
+    } finally {
+        bitmap?.close();
+        editingPhoto = false;
     }
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, 200 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    return canvas.toDataURL('image/jpeg', 0.7);
 }
 
 function card(id, index) {
@@ -123,8 +135,10 @@ function card(id, index) {
     file.onchange = () => {
         const selected = file.files[0];
         file.value = '';
-        if (selected) run(upload, async () => Score.edit(db, id, index, { imageUrl: await thumbnail(selected) }));
+        if (selected) run(upload, () => adjustPhoto(id, index, selected));
     };
+    const reframe = find('.reframe');
+    reframe.onclick = () => run(reframe, () => adjustPhoto(id, index));
     const amount = find('.score-delta-input');
     for (const button of node.querySelectorAll('.btn')) {
         const direction = button.classList.contains('btn-plus') ? 1 : -1;
@@ -138,6 +152,7 @@ function card(id, index) {
 
 function render(event) {
     const changed = event?.id !== current?.id || event?.endedAt !== current?.endedAt;
+    if (changed && byId('crop-dialog').open) byId('crop-cancel').click();
     current = event;
     const live = event && !event.endedAt;
     byId('setup').hidden = Boolean(live);
@@ -158,6 +173,7 @@ function render(event) {
         const name = node.querySelector('.team-name-input');
         if (document.activeElement !== name) name.value = team.name;
         const img = node.querySelector('img');
+        node.querySelector('.reframe').hidden = !/^data:image\/(jpeg|png|webp);base64,/.test(team.imageUrl);
         if (img.src !== team.imageUrl) img.src = team.imageUrl;
         node.querySelector('.score-display').textContent = team.score;
         node.querySelector('small').textContent = '累計加分 ' + team.added + '　實扣 ' + team.deducted;

@@ -347,6 +347,21 @@
         th:first-child, td:first-child { text-align: left; overflow-wrap: anywhere; }
         th { background: #eef5f5; }
         #log-entries { overflow-y: auto; overflow-wrap: anywhere; }
+        .team-image, #crop-preview { display: block; }
+        .reframe { border: none; background: transparent; color: #155f60; cursor: pointer; font: inherit; font-size: .9rem; }
+        #crop-dialog { width: min(420px,94vw); max-height: 94dvh; padding: 22px; border: 0; border-radius: 18px; color: #23394b; }
+        #crop-dialog::backdrop { background: #102535a8; }
+        #crop-name { display: block; overflow-wrap: anywhere; margin-bottom: 4px; }
+        #crop-dialog p { margin: 8px 0 16px; font-size: .88rem; line-height: 1.55; color: #526375; }
+        #crop-preview { width: min(100%, 320px, 43dvh); height: auto; margin: 0 auto; border-radius: 50%;
+            touch-action: none; cursor: grab; box-shadow: 0 0 0 2px #c1d6d6; }
+        #crop-preview:active { cursor: grabbing; }
+        .crop-range { display: flex; align-items: center; gap: 10px; margin: 16px 0 8px; font-size: .9rem; }
+        #crop-zoom { flex: 1; min-width: 0; accent-color: #155f60; height: 32px; }
+        #crop-value { width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
+        .crop-actions { display: flex; gap: 8px; justify-content: center; }
+        .crop-actions button { flex: 1; padding: 11px 4px; }
+        .crop-actions:last-child { border-top: 1px solid #d9e2e7; margin-top: 12px; padding-top: 16px; }
     </style>
 </head>
 <body>
@@ -395,6 +410,7 @@
                 <span class="team-image-overlay">點擊更換圖片</span>
             </button>
             <input type="file" class="file-input" accept="image/jpeg,image/png,image/webp">
+            <button class="reframe" hidden>調整現有圖片</button>
             <input class="team-name-input" aria-label="隊伍名稱" maxlength="30" required>
             <div class="score-display"></div>
             <small></small>
@@ -405,6 +421,26 @@
             </div>
         </article>
     </template>
+    <dialog id="crop-dialog" aria-labelledby="crop-title">
+        <small id="crop-name"></small>
+        <h2 id="crop-title">調整隊伍圖片</h2>
+        <p id="crop-help">拖曳圖片或按方向鍵微調位置。圓框內就是顯示範圍，空白處會填白。</p>
+        <p id="crop-hint" hidden>若要找回上次裁掉的部分，請取消後點選隊伍圖片，重新選取原圖。</p>
+        <canvas id="crop-preview" width="320" height="320" tabindex="0" aria-label="隊伍圖片預覽" aria-describedby="crop-help"></canvas>
+        <div class="crop-range">
+            <label for="crop-zoom">縮放</label>
+            <input id="crop-zoom" type="range" min="0.5" max="4" step="any" value="1">
+            <output id="crop-value" for="crop-zoom"></output>
+        </div>
+        <div class="crop-actions">
+            <button class="reframe" id="crop-fit">完整顯示</button>
+            <button class="reframe" id="crop-reset">重設置中</button>
+        </div>
+        <div class="crop-actions">
+            <button class="btn-action" id="crop-cancel">取消</button>
+            <button class="btn-action primary" id="crop-save">儲存圖片</button>
+        </div>
+    </dialog>
     <section class="box">
         <h2>歷次活動成績</h2>
         <div id="history">載入中…</div>
@@ -443,6 +479,7 @@
         firebase.initializeApp(FIREBASE_CONFIG);
         const db = firebase.database();
     </script>
+    <script src="js/crop.js"></script>
     <script src="js/control.js"></script>
 </body>
 </html>

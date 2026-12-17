@@ -83,13 +83,17 @@ const Score = (() => {
         });
     }
 
-    async function edit(db, id, index, patch) {
+    async function edit(db, id, index, patch, expectedImage) {
         const keys = Object.keys(patch);
         if (keys.length !== 1 || !['name', 'imageUrl'].includes(keys[0])) throw new Error('欄位錯誤');
         const rename = keys[0] === 'name';
         const data = rename ? { name: label(patch.name, 30) } : { imageUrl: image(patch.imageUrl) };
-        return updateTeam(db, id, index, rename ? 'name_edit' : 'image_change',
-            team => ({ team: { ...team, ...data } }));
+        return updateTeam(db, id, index, rename ? 'name_edit' : 'image_change', team => {
+            if (!rename && expectedImage !== undefined && expectedImage !== team.imageUrl) {
+                throw new Error('圖片已變更，請確認後重新調整。');
+            }
+            return { team: { ...team, ...data } };
+        });
     }
 
     function reset(db, id) {

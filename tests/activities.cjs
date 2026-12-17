@@ -9,6 +9,84 @@ const endpoint = 'http://127.0.0.1:9000';
 const ns = 'demo-teamscore-' + Date.now();
 const url = key => endpoint + '/' + key + '.json?ns=' + ns;
 
+async function samplePhoto(page) {
+    const data = await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 600;
+        canvas.height = 300;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = 'blue';
+        ctx.fillRect(0, 0, 600, 300);
+        ctx.fillStyle = 'red';
+        ctx.fillRect(195, 120, 60, 60);
+        return canvas.toDataURL('image/png').split(',')[1];
+    });
+    return { name: 'left.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') };
+}
+
+async function dragPhoto(page) {
+    const canvas = page.locator('#crop-preview');
+    await canvas.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = await canvas.boundingBox();
+    await page.mouse.move(x + width / 4, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2, y + height / 2, { steps: 6 });
+    await page.mouse.up();
+}
+
+async function verifyCrop(admin, board, team, key) {
+    const photo = await samplePhoto(admin);
+    const input = admin.locator('.file-input').nth(6);
+    const dialog = admin.locator('#crop-dialog');
+    const preview = admin.locator('#crop-preview');
+    const pixels = () => preview.evaluate(canvas => canvas.toDataURL());
+    const read = async () => (await fetch(url(key + '/imageUrl'))).json();
+    const before = await read();
+    await input.setInputFiles(photo);
+    await dialog.waitFor();
+    const original = await pixels();
+    await dragPhoto(admin);
+    assert.notEqual(await pixels(), original);
+    await admin.locator('#crop-zoom').press('End');
+    assert.equal(Number(await admin.inputValue('#crop-zoom')), 4);
+    await admin.click('#crop-reset');
+    assert.equal(await pixels(), original);
+    await admin.click('#crop-cancel');
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await read(), before);
+    await input.setInputFiles(photo);
+    await dialog.waitFor();
+    await dragPhoto(admin);
+    await admin.click('#crop-save');
+    await dialog.waitFor({ state: 'hidden' });
+    await team.waitForFunction(() => document.querySelector('#panel-team-img').naturalWidth === 320);
+    const saved = await read();
+    const match = (page, selector, index) => page.waitForFunction(
+        ({selector, index, saved}) => document.querySelectorAll(selector)[index]?.src === saved,
+        {selector, index, saved});
+    await Promise.all([match(admin, '.team-image', 6), match(board, '.team-image', 6),
+        match(team, '#panel-team-img', 0)]);
+    const pixel = await team.locator('#panel-team-img').evaluate(img => {
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.drawImage(img, 160, 160, 1, 1, 0, 0, 1, 1);
+        return [img.naturalWidth, img.naturalHeight, ...ctx.getImageData(0, 0, 1, 1).data];
+    });
+    assert.deepEqual(pixel.slice(0, 2), [320, 320]);
+    assert.ok(pixel[2] > 220 && pixel[4] < 30, 'drag should center the red marker');
+    const viewport = admin.viewportSize();
+    await admin.setViewportSize({width: 375, height: 667});
+    await admin.locator('.team-card .reframe').nth(6).click();
+    await dialog.waitFor();
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await admin.click('#crop-fit');
+    assert.ok(Number(await admin.inputValue('#crop-zoom')) < 1);
+    await preview.press('ArrowRight');
+    await admin.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(await read(), saved);
+    await admin.setViewportSize(viewport);
+}
+
 async function run(browser) {
     const rules = await fetch(url('.settings/rules'), {
         method: 'PUT', headers: { Authorization: 'Bearer owner' },
@@ -29,7 +107,7 @@ async function run(browser) {
     const errors = [];
     const server = require('node:http').createServer((req,res) => {
         const name = req.url.slice(1);
-        if (!/^(index|control|team)\.html$|^js\/(scoring|control)\.js$/.test(name)) return res.writeHead(404).end();
+        if (!/^(index|control|team)\.html$|^js\/(scoring|control|crop)\.js$/.test(name)) return res.writeHead(404).end();
         res.setHeader('Content-Type', name.endsWith('.js') ? 'application/javascript' : 'text/html; charset=utf-8');
         res.end(fs.readFileSync(name));
     });
@@ -51,7 +129,7 @@ async function run(browser) {
     }
     async function open(name) {
         const page = await context.newPage();
-        page.setDefaultTimeout(8000);
+        page.setDefaultTimeout(15000);
         page.on('pageerror', error => { console.error(error.message); errors.push(error.message); });
         page.on('dialog', dialog => dialog.accept());
         await page.goto('http://127.0.0.1:8765/' + name + '.html');
@@ -82,6 +160,7 @@ async function run(browser) {
     const board = await open('index');
     const team = await open('team');
     await team.locator('#team-grid button').nth(6).click();
+    await verifyCrop(admin, board, team, pathForTeam);
     await team.click('.btn-add');
     await admin.locator('.score-display').nth(6).filter({ hasText: /^10$/ }).waitFor();
     await admin.locator('.btn-plus').nth(6).click();
