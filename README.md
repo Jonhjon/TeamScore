@@ -55,5 +55,13 @@
 
 - 本機使用 Node.js 24，執行 `npm ci --ignore-scripts` 和 `npm run test:ci`。計分與裁切模組的行、敘述、函式和分支覆蓋率門檻各為 80%。
 - 執行 `npx playwright install chromium`，啟動本機 Realtime Database 模擬器（127.0.0.1:9000），再執行 `npm run test:e2e`。測試使用獨立的 demo 命名空間。可用 CHROME_PATH 指定瀏覽器。
-- 只在 main 推送通過測試後部署。使用既有的 GitHub Actions Secret `FIREBASE_TOKEN`，依序發布 Hosting 與資料庫規則，並核對正式站內容。新增公開檔案時須同步更新 `.github/hosting.cjs` 的清單。
+- 只有 main 推送或對 main 派送的流程通過測試才會部署。使用既有的 GitHub Actions Secret `FIREBASE_TOKEN`，依序發布 Hosting 與資料庫規則，並核對正式站內容。新增公開檔案時須同步更新 `.github/hosting.cjs` 的清單。
 - 部署失敗時先查看 Actions 紀錄，確認目前 main 仍為該提交後可重新執行。若上線後需回復，請用還原提交走相同測試及部署流程。部署流程不還原資料庫內容。
+
+### PR 自動合併
+
+同一個儲存庫內有寫入權限的作者將非草稿 PR 送往 main，通過 `Test and validate` 後會自動合併。要暫停合併，請保留為草稿。準備好時改成 Ready for review 就會重新測試。外部 fork 的 PR 不會自動合併。
+
+1. `Branch tests` 檢查分支。PR 的 `Test and validate` 負責合併前驗證。
+2. `Merge verified PRs` 核對來源分支、最新提交和作者權限，遵守 main 分支保護。若分支落後或有衝突，先更新分支並解決衝突，再推送重測。
+3. 機器人合併後派送 `TeamScore CI/CD` 對 main 重測、部署 Firebase 並比對正式網站檔案。若已合併但派送失敗，可到 Actions → TeamScore CI/CD → Run workflow 選 main 補跑。
