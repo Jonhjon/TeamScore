@@ -42,3 +42,12 @@ test('only a successful PR workflow can initiate a guarded merge', () => {
     expect(code).toContain('.merged == true');
     expect(code).toContain('firebase-deploy.yml/dispatches');
 });
+
+test('resolve a unique open PR even if workflow_run.pull_requests is empty', () => {
+    const config = safeLoad(fs.readFileSync('.github/workflows/auto-merge.yml', 'utf8'));
+    const code = config.jobs.merge.steps[0].run;
+    expect(code).toContain('/commits/$SHA/pulls');
+    expect(code).toContain('.head.ref == $branch');
+    expect(workflow.jobs.verify.name).toContain('Test and validate');
+    expect(workflow.jobs.verify.name).toContain('Branch tests');
+});

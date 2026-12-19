@@ -29,10 +29,20 @@ jobs:
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
-          links='.workflow_run.pull_requests'
-          number=$(jq -er "$links | select(length == 1) | .[0].number" "$GITHUB_EVENT_PATH")
           SHA=$(jq -er '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")
-          [[ "$number" =~ ^[0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          branch=$(jq -er '.workflow_run.head_branch' "$GITHUB_EVENT_PATH")
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          # workflow_run.pull_requests can be empty. Resolve only a unique, current head.
+          number=$(gh api "$repo/commits/$SHA/pulls" --paginate --slurp |
+            jq -r --arg sha "$SHA" --arg repo "$GITHUB_REPOSITORY" --arg branch "$branch" '
+              [ .[][] | select(.state == "open" and .base.ref == "main" and
+                .head.sha == $sha and .head.ref == $branch and .head.repo.full_name == $repo) ]
+              | if length == 1 then .[0].number else empty end')
+          if [[ -z "$number" ]]; then
+            echo "No unique current PR for this run"
+            exit 0
+          fi
+          [[ "$number" =~ ^[0-9]+$ ]]
           pr=$(gh api "$repo/pulls/$number")
           if ! jq -e --arg sha "$SHA" --arg repo "$GITHUB_REPOSITORY" '
             .state == "open" and .draft == false and .base.ref == "main" and

@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   verify:
-    name: Test and validate
+    name: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' && 'Branch tests' || 'Test and validate' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
