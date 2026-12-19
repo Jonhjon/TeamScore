@@ -1,0 +1,62 @@
+name: Merge verified PRs
+
+on:
+  workflow_run:
+    workflows: [TeamScore CI/CD]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/firebase-deploy.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: write
+    steps:
+      # This privileged workflow runs from main. Never check out code or consume PR artifacts.
+      - name: Validate current PR and merge only the tested commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          links='.workflow_run.pull_requests'
+          number=$(jq -er "$links | select(length == 1) | .[0].number" "$GITHUB_EVENT_PATH")
+          SHA=$(jq -er '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")
+          [[ "$number" =~ ^[0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          pr=$(gh api "$repo/pulls/$number")
+          if ! jq -e --arg sha "$SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .state == "open" and .draft == false and .base.ref == "main" and
+            .base.repo.full_name == $repo and .head.repo.full_name == $repo and
+            .head.sha == $sha
+          ' <<< "$pr" >/dev/null; then
+            echo "Skipping closed, draft, out-of-scope or superseded PR"
+            exit 0
+          fi
+          login=$(jq -er '.user.login' <<< "$pr")
+          permission=$(gh api "$repo/collaborators/$login/permission" --jq .permission)
+          case "$permission" in
+            admin|write|maintain) ;;
+            *) echo "Author lacks write access"; exit 0 ;;
+          esac
+          result=$(gh api --method PUT "$repo/pulls/$number/merge" -f sha="$SHA" -f merge_method=merge)
+          jq -e '.merged == true' <<< "$result" >/dev/null
+          echo "Merged PR #$number at $(jq -r .sha <<< "$result")"
+          # GITHUB_TOKEN pushes do not trigger push workflows. Dispatch the protected main pipeline.
+          for attempt in 1 2 3; do
+            if gh api --method POST "$repo/actions/workflows/firebase-deploy.yml/dispatches" -f ref=main; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::PR merged. Run TeamScore CI/CD manually on main to finish deployment."
+          exit 1
