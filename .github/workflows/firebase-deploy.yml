@@ -1,20 +1,91 @@
-name: Deploy to Firebase Hosting
+name: TeamScore CI/CD
 
 on:
   push:
-    branches:
-      - main
-      - claude/project-overview-C2sKn
-      - claude/deploy-recent-changes-VdHYN
+    branches: ['**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
-  deploy:
-    runs-on: ubuntu-latest
+  verify:
+    name: Test and validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: verify-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=high
+      - run: npm run test:ci
+      - name: Check release files
+        run: node .github/hosting.cjs stage
+      - name: Install Chromium
+        run: npx --no-install playwright install --with-deps --only-shell chromium
+      - name: Run browser tests against isolated Realtime Database
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/database.jar"
+          curl -fsSL --retry 3 -o "$jar" https://storage.googleapis.com/firebase-preview-drop/emulator/firebase-database-emulator-v4.11.2.jar
+          echo "b70d99344caf17c98b6f910fa8f6edf32a7c016cb1035e8915f70d38901eb97f  $jar" | sha256sum --check
+          java -jar "$jar" --host 127.0.0.1 --port 9000 > "$RUNNER_TEMP/database.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || :' EXIT
+          curl -fsS --retry 20 --retry-delay 1 --retry-connrefused 'http://127.0.0.1:9000/.json?ns=demo-ready' -o /dev/null
+          export SDK_DIR="$RUNNER_TEMP"
+          for part in app database; do
+            curl -fsSL --retry 3 "https://www.gstatic.com/firebasejs/10.12.0/firebase-$part-compat.js" -o "$SDK_DIR/$part.js"
+          done
+          npm run test:e2e
 
-      - name: Install Firebase CLI
-        run: npm install -g firebase-tools
-
-      - name: Deploy to Firebase Hosting
-        run: firebase deploy --only hosting,database --token ${{ secrets.FIREBASE_TOKEN }} --project teamscore-e3094 || true
+  deploy:
+    name: Deploy and verify production
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    concurrency:
+      group: teamscore-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepare clean release
+        run: |
+          node .github/hosting.cjs stage
+          npm install -g firebase-tools@16.0.1
+      - name: Refuse outdated runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          test "$latest" = "$GITHUB_SHA" || { echo "::error::main has advanced"; exit 1; }
+      - name: Publish Hosting and database rules
+        working-directory: ${{ runner.temp }}/release
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+        run: |
+          test -n "$FIREBASE_TOKEN" || { echo "::error::FIREBASE_TOKEN missing"; exit 1; }
+          firebase deploy --only hosting,database --project teamscore-e3094 --non-interactive
+      - name: Compare live assets with the tested commit
+        run: node .github/hosting.cjs verify-hosting

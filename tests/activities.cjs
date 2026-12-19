@@ -136,6 +136,11 @@ async function run(browser) {
         return page;
     }
     const admin = await open('control');
+    // Local Firebase snapshots can render before the server accepts a new event.
+    async function waitForCreate() {
+        await admin.waitForFunction(() => !document.getElementById('create-event').disabled);
+        assert.equal(await admin.locator('#notice').textContent(), '');
+    }
     await admin.fill('#admin-pw-input', await admin.evaluate(() => PASSWORDS.admin));
     await admin.click('#login-overlay button');
     await admin.check('#import');
@@ -143,6 +148,7 @@ async function run(browser) {
     await admin.fill('#event-name', '舊版匯入');
     await admin.click('#create-event');
     await admin.locator('.score-display').filter({hasText: /^15$/}).waitFor();
+    await waitForCreate();
     await admin.click('#finish-event');
     await admin.locator('#history').getByText('舊版匯入', {exact:true}).waitFor();
     async function start(name, count) {
@@ -150,6 +156,7 @@ async function run(browser) {
         await admin.fill('#team-count', String(count));
         await admin.click('#create-event');
         await admin.locator('.team-card').nth(count - 1).waitFor();
+        await waitForCreate();
         assert.equal(await admin.locator('.team-card').count(), count);
     }
     await start('上午場', 7);

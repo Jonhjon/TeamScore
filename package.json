@@ -4,7 +4,9 @@
   "description": "專為營隊活動設計的即時線上計分系統。支援多裝置透過網際網路同時連線，總控、對輔、觀眾各用不同畫面，分數異動即時同步。",
   "main": "firebase-config.js",
   "scripts": {
-    "test": "jest"
+    "test": "jest",
+    "test:ci": "jest --ci --runInBand --coverage",
+    "test:e2e": "node tests/activities.cjs"
   },
   "repository": {
     "type": "git",
@@ -14,6 +16,18 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "jest": "^30.4.2"
+    "jest": "^30.4.2",
+    "js-yaml": "3.15.3",
+    "playwright": "1.66.1"
+  },
+  "jest": {
+    "coverageThreshold": {
+      "global": {
+        "branches": 80,
+        "functions": 80,
+        "lines": 80,
+        "statements": 80
+      }
+    }
   }
 }

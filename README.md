@@ -49,7 +49,11 @@
 - 沿用現有前端總控登入，隊輔選隊後直接操作。資料庫未驗證使用者角色。知道資料庫位置的人仍可操作進行中的活動，僅適合信任環境。
 - 必須一起更新 Hosting 和 Realtime Database 規則。舊版用戶端無法再寫入舊路徑。
 
-## 測試
+## CI/CD 與測試
 
-使用 Node.js 22 以上，執行 `npm ci` 及 `npm test -- --runInBand --coverage`。
-端對端測試另需可供 Node 載入的 Playwright 及 Chromium。啟動本機 Firebase Realtime Database 模擬器（127.0.0.1:9000），在專案根目錄執行 `node tests/activities.cjs`。測試會使用獨立的 demo 命名空間並載入本庫的規則。可用 CHROME_PATH 指定瀏覽器執行檔。
+每次分支推送或送往 main 的 PR 都會執行 [GitHub Actions](https://github.com/Jonhjon/TeamScore/actions/workflows/firebase-deploy.yml)。檢查涵蓋鎖定檔安裝、依賴掃描（高風險以上阻擋）、Jest、網站檔案檢查與 Chromium 端對端測試。
+
+- 本機使用 Node.js 24，執行 `npm ci --ignore-scripts` 和 `npm run test:ci`。計分與裁切模組的行、敘述、函式和分支覆蓋率門檻各為 80%。
+- 執行 `npx playwright install chromium`，啟動本機 Realtime Database 模擬器（127.0.0.1:9000），再執行 `npm run test:e2e`。測試使用獨立的 demo 命名空間。可用 CHROME_PATH 指定瀏覽器。
+- 只在 main 推送通過測試後部署。使用既有的 GitHub Actions Secret `FIREBASE_TOKEN`，依序發布 Hosting 與資料庫規則，並核對正式站內容。新增公開檔案時須同步更新 `.github/hosting.cjs` 的清單。
+- 部署失敗時先查看 Actions 紀錄，確認目前 main 仍為該提交後可重新執行。若上線後需回復，請用還原提交走相同測試及部署流程。部署流程不還原資料庫內容。
